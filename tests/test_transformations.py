@@ -7,12 +7,13 @@ from shapely.geometry import Polygon
 from geo_extensions.transformations import (
     densify_polygon,
     drop_z_coordinate,
+    filter_polygon_by_width,
     round_points,
     simplify_polygon,
     split_polygon_on_antimeridian_ccw,
     split_polygon_on_antimeridian_fixed_size,
 )
-from geo_extensions.transformations.cartesian import _shift_polygon
+from geo_extensions.transformations.cartesian import _shift_polygon, _shift_polygon_back
 
 from . import strategies
 
@@ -239,6 +240,19 @@ def test_drop_z_coordinate_holes():
     ]
 
 
+def test_filter_polygon_by_width():
+    polygon = Polygon(
+        [
+            (-180, 1),
+            (-180, 0),
+            (-179.999, 0),
+            (-179.999, 1),
+            (-180, 1),
+        ]
+    )
+    assert list(filter_polygon_by_width()(polygon)) == []
+
+
 def test_round_polygon_points():
     polygon = Polygon(
         shell=[
@@ -282,6 +296,121 @@ def test_shift_polygon_empty():
     assert _shift_polygon(Polygon([])) == Polygon([])
 
 
+def test_shift_polygon_antimeridian_crossing():
+    polygon = Polygon(
+        [
+            (170, 1),
+            (170, 0),
+            (-170, 0),
+            (-170, 1),
+            (170, 1),
+        ]
+    )
+    assert _shift_polygon(polygon) == Polygon(
+        [
+            (170, 1),
+            (170, 0),
+            (190, 0),
+            (190, 1),
+            (170, 1),
+        ]
+    )
+
+
+def test_shift_polygon_antimeridian_exact():
+    polygon = Polygon(
+        [
+            (180, 1),
+            (180, 0),
+            (-170, 0),
+            (-170, 1),
+            (180, 1),
+        ]
+    )
+    assert _shift_polygon(polygon) == Polygon(
+        [
+            (180, 1),
+            (180, 0),
+            (190, 0),
+            (190, 1),
+            (180, 1),
+        ]
+    )
+
+
+def test_shift_polygon_antimeridian_exact_negative():
+    polygon = Polygon(
+        [
+            (-180, 1),
+            (-180, 0),
+            (-170, 0),
+            (-170, 1),
+            (-180, 1),
+        ]
+    )
+    assert _shift_polygon(polygon) == Polygon(
+        [
+            (180, 1),
+            (180, 0),
+            (190, 0),
+            (190, 1),
+            (180, 1),
+        ]
+    )
+
+
+@given(
+    polygon=strategies.rectangles(
+        # Polygons may not cross the 180 line as a precondition to this function
+        lons=st.floats(min_value=0, max_value=180),
+    ),
+)
+@settings(suppress_health_check=[HealthCheck.filter_too_much])
+def test_shift_polygon_back_rev_0_first_half(polygon):
+    shifted = _shift_polygon_back(polygon)
+
+    assert max(shifted.exterior.xy[0]) <= 180
+    assert min(shifted.exterior.xy[0]) >= -180
+    assert list(shifted.exterior.xy[1]) == pytest.approx(list(polygon.exterior.xy[1]))
+
+
+@given(
+    polygon=strategies.rectangles(
+        # Polygons may not cross the 180 line as a precondition to this function
+        lons=st.floats(min_value=180, max_value=180 + 360),
+    ),
+)
+@settings(suppress_health_check=[HealthCheck.filter_too_much])
+def test_shift_polygon_back_rev_0_second_half(polygon):
+    # Test
+    shifted = _shift_polygon_back(polygon)
+
+    assert max(shifted.exterior.xy[0]) <= 180
+    assert min(shifted.exterior.xy[0]) >= -180
+    assert list(shifted.exterior.xy[1]) == pytest.approx(list(polygon.exterior.xy[1]))
+
+
+def test_shift_polygon_back_antimeridian_exact():
+    polygon = Polygon(
+        [
+            (180, 1),
+            (180, 0),
+            (190, 0),
+            (190, 1),
+            (180, 1),
+        ]
+    )
+    assert _shift_polygon_back(polygon) == Polygon(
+        [
+            (-180, 1),
+            (-180, 0),
+            (-170, 0),
+            (-170, 1),
+            (-180, 1),
+        ]
+    )
+
+
 @given(polygon=strategies.rectangles())
 @settings(suppress_health_check=[HealthCheck.filter_too_much])
 def test_split_polygon_on_antimeridian_ccw_returns_ccw(polygon):
@@ -298,7 +427,7 @@ def test_split_polygon_on_antimeridian_ccw_returns_ccw(polygon):
 )
 @settings(suppress_health_check=[HealthCheck.filter_too_much])
 def test_split_polygon_on_antimeridian_ccw_returns_non_empty_list(polygon):
-    assert split_polygon_on_antimeridian_ccw(polygon)
+    assert list(split_polygon_on_antimeridian_ccw(polygon))
 
 
 def test_split_polygon_on_antimeridian_ccw_empty():
@@ -309,7 +438,7 @@ def test_split_polygon_on_antimeridian_fixed_size_empty():
     assert list(split_polygon_on_antimeridian_fixed_size(0)(Polygon())) == [Polygon()]
 
 
-def test_split_polygon_on_antimeridian_ccw_returns_empty_list():
+def test_split_polygon_on_antimeridian_ccw_small_polygon():
     # There is a case where the input polygon is really small, and both split
     # parts are culled.
     polygon = Polygon(
@@ -321,7 +450,17 @@ def test_split_polygon_on_antimeridian_ccw_returns_empty_list():
             (180, 1),
         ]
     )
-    assert list(split_polygon_on_antimeridian_ccw(polygon)) == []
+    assert list(split_polygon_on_antimeridian_ccw(polygon)) == [
+        Polygon(
+            [
+                (-180, 1),
+                (-180, 0),
+                (-179.999, 0),
+                (-179.999, 1),
+                (-180, 1),
+            ]
+        )
+    ]
 
 
 def test_split_polygon_on_antimeridian_ccw_noop(rectangle):
