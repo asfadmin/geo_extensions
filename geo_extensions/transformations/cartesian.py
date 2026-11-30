@@ -71,8 +71,8 @@ def split_polygon_on_antimeridian_ccw(polygon: Polygon) -> TransformationResult:
     shifted_polygon = _shift_polygon(polygon)
     new_polygons = _split_polygon(shifted_polygon)
 
-    for polygon in new_polygons:
-        yield _shift_polygon_back(polygon)
+    for poly in new_polygons:
+        yield _shift_polygon_back(poly)
 
 
 def split_polygon_on_antimeridian_fixed_size(
@@ -98,8 +98,8 @@ def split_polygon_on_antimeridian_fixed_size(
         shifted_polygon = _shift_polygon(polygon)
         new_polygons = _split_polygon(shifted_polygon)
 
-        for polygon in new_polygons:
-            yield _shift_polygon_back(polygon)
+        for poly in new_polygons:
+            yield _shift_polygon_back(poly)
 
     return split_polygon_transform
 
@@ -114,7 +114,11 @@ def _shift_polygon(polygon: Polygon) -> Polygon:
 
     return Polygon(
         shell=shell,
-        holes=[_shift_ring(interior, min_lon) for interior in polygon.interiors],
+        holes=[
+            # ruff hint
+            _shift_ring(interior, min_lon)
+            for interior in polygon.interiors
+        ],
     )
 
 

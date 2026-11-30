@@ -57,8 +57,7 @@ def to_polygons(obj: Geometry) -> TransformationResult:
     :raises: Exception
     """
     if isinstance(obj, MultiPolygon):
-        for poly in obj.geoms:
-            yield poly
+        yield from obj.geoms
         return
 
     if isinstance(obj, Polygon):
