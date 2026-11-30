@@ -1,6 +1,5 @@
 import pytest
 import shapely.geometry
-import strategies
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from shapely.geometry import Polygon
@@ -14,6 +13,8 @@ from geo_extensions.transformations import (
     split_polygon_on_antimeridian_fixed_size,
 )
 from geo_extensions.transformations.cartesian import _shift_polygon
+
+from . import strategies
 
 
 def test_simplify():
