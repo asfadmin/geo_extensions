@@ -50,6 +50,38 @@ def simplify_polygon(tolerance: float, preserve_topology: bool = True) -> Transf
     return simplify_polygon_transform
 
 
+def filter_polygon_by_width(min_width: float = 0.0015) -> Transformation:
+    """CARTESIAN: Create a transformation that filters out thin polygons.
+
+    :param min_width: the minimum allowable width for a produced polygon in
+        degrees longitude. Any polygons thinner than this will be dropped.
+    :returns: a callable transformation using the passed parameters
+    """
+
+    def filter_polygon_by_width_transform(polygon: Polygon) -> TransformationResult:
+        min_lon, _, max_lon, _ = polygon.bounds
+        # We want to ignore any tiny slivers of polygons that might barely cross
+        # the antimeridian. For CMR, the polygons don't need to be that precise.
+        # So realistically we don't want any polygons that are contained within
+        # the +/-0.001 degrees around the antimeridian.
+        #
+        # Due to possible floating point errors in the distance calculation, we
+        # are a little generous in this trimming and set our threshold to 0.0015
+        # instead of just 0.001
+        #
+        # For instance:
+        # >>> 180.001-180
+        # 0.0010000000000047748
+        # >>> 180.001-180 > .001
+        # True
+        if max_lon - min_lon > min_width:
+            yield polygon
+
+        return
+
+    return filter_polygon_by_width_transform
+
+
 def split_polygon_on_antimeridian_ccw(polygon: Polygon) -> TransformationResult:
     """CARTESIAN: Perform adjustment when the polygon crosses the antimeridian
     and is known to be wound in counter clockwise order.
@@ -71,8 +103,8 @@ def split_polygon_on_antimeridian_ccw(polygon: Polygon) -> TransformationResult:
     shifted_polygon = _shift_polygon(polygon)
     new_polygons = _split_polygon(shifted_polygon)
 
-    for polygon in new_polygons:
-        yield _shift_polygon_back(polygon)
+    for poly in new_polygons:
+        yield _shift_polygon_back(poly)
 
 
 def split_polygon_on_antimeridian_fixed_size(
@@ -98,8 +130,8 @@ def split_polygon_on_antimeridian_fixed_size(
         shifted_polygon = _shift_polygon(polygon)
         new_polygons = _split_polygon(shifted_polygon)
 
-        for polygon in new_polygons:
-            yield _shift_polygon_back(polygon)
+        for poly in new_polygons:
+            yield _shift_polygon_back(poly)
 
     return split_polygon_transform
 
@@ -114,7 +146,11 @@ def _shift_polygon(polygon: Polygon) -> Polygon:
 
     return Polygon(
         shell=shell,
-        holes=[_shift_ring(interior, min_lon) for interior in polygon.interiors],
+        holes=[
+            # ruff hint
+            _shift_ring(interior, min_lon)
+            for interior in polygon.interiors
+        ],
     )
 
 
@@ -149,19 +185,35 @@ def _shift_ring(ring: LinearRing, min_lon: float) -> list[tuple[float, float]]:
 
 
 def _shift_polygon_back(polygon: Polygon) -> Polygon:
-    """Shift back to [-180, 180] range."""
+    """Shift back to [-180, 180] range.
 
+    Polygons must already be split on the antimeridian.
+    """
     min_lon, _, _, _ = polygon.bounds
-    offset = (min_lon + 180) // 360 * 360
 
     return Polygon(
-        shell=((lon - offset, lat) for lon, lat in polygon.exterior.coords),
+        shell=_shift_ring_back(polygon.exterior, min_lon),
         holes=[
             # ruff hint
-            ((lon - offset, lat) for lon, lat in interior.coords)
+            _shift_ring_back(interior, min_lon)
             for interior in polygon.interiors
         ],
     )
+
+
+def _shift_ring_back(ring: LinearRing, min_lon: float) -> list[tuple[float, float]]:
+    # Because polygons are split every 180 + 360 * n, the min_lon will tell us
+    # what revolution the polygon is entirely contained within.
+    #
+    # This function assumes that the input ring has already been split.
+    rev = (min_lon + 180) // 360
+    offset = rev * 360
+
+    return [
+        # ruff hint
+        (lon - offset, lat)
+        for lon, lat in ring.coords
+    ]
 
 
 def _split_polygon(polygon: Polygon) -> list[Polygon]:
@@ -189,24 +241,4 @@ def _split_polygon(polygon: Polygon) -> list[Polygon]:
         # ruff hint
         orient(poly)
         for poly in polygons
-        if not _ignore_polygon(poly)
     ]
-
-
-def _ignore_polygon(polygon: Polygon) -> bool:
-    min_lon, _, max_lon, _ = polygon.bounds
-    # We want to ignore any tiny slivers of polygons that might barely cross
-    # the antimeridian. For CMR, the polygons don't need to be that precise
-    # and we're rounding to 179.999 anyway. So realistically we don't want any
-    # polygons that are contained within the +/-0.001 degrees around the
-    # antimeridian. Due to possible floating point errors in the distance
-    # calculation, we are a little generous in this trimming and set our
-    # threshold to 0.0015 instead of just 0.001
-    #
-    # For instance:
-    # >>> 180.001-180
-    # 0.0010000000000047748
-    # >>> 180.001-180 > .001
-    # True
-
-    return not (max_lon - min_lon > 0.0015)

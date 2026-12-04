@@ -35,6 +35,7 @@ CMR additional requirements.
 """
 
 from geo_extensions.transformations.cartesian import (
+    filter_polygon_by_width,
     simplify_polygon,
     split_polygon_on_antimeridian_ccw,
     split_polygon_on_antimeridian_fixed_size,
@@ -49,6 +50,7 @@ from geo_extensions.transformations.geodetic import densify_polygon
 __all__ = (
     "densify_polygon",
     "drop_z_coordinate",
+    "filter_polygon_by_width",
     "reverse_polygon",
     "round_points",
     "simplify_polygon",
